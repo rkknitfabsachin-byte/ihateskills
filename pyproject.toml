@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "skillfinder"
+version = "1.0.0"
+description = "Find the right installed agent skill at the moment you need it."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+keywords = ["agents", "skills", "mcp", "claude", "codex", "antigravity"]
+# Deliberately empty: the whole tool is stdlib only.
+dependencies = []
+
+[project.scripts]
+skillfind = "sf.cli:main"
+
+[tool.setuptools]
+packages = ["sf"]

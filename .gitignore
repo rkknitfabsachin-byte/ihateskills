@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# local state and secrets — never commit
+*.db
+*.sqlite
+providers.json
+keys/
+*.key
