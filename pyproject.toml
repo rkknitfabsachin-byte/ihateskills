@@ -11,7 +11,7 @@ requires-python = ">=3.9"
 license = { text = "MIT" }
 keywords = ["agents", "skills", "mcp", "claude", "codex", "antigravity"]
 classifiers = [
-  "Development Status :: 4 - Beta",
+  "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
   "License :: OSI Approved :: MIT License",
   "Operating System :: OS Independent",
