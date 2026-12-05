@@ -33,6 +33,38 @@ The first `find_skill` call builds the index automatically. Later searches
 notice added, edited, or deleted skill files and refresh that workspace's index.
 No separate `index` command is needed for normal use.
 
+## One command for choosing skills: I HATE SKILLS
+
+The portable `skills/ihateskills` skill is the simple front door: invoke
+`/ihateskills` with your task, and it searches the skills already available to
+that IDE, recommends the best fit, explains why, and asks
+before applying it. It uses SkillFinder's MCP search when available and falls
+back to local skill files when it is not. It does not install or download skills.
+
+Install it into supported agents from this repository with the Skills CLI:
+
+```bash
+npx skills add https://github.com/rkknitfabsachin-byte/ihateskills --skill ihateskills
+```
+
+Then restart/reload the IDE if needed and try:
+
+```text
+/ihateskills Add password reset to this app and cover it with tests.
+```
+
+The canonical command is lowercase because skill names use the portable Agent
+Skills format. Slash-command spelling and menus depend on the IDE. If that IDE
+does not expose skills as slash commands, ask its model to “use the ihateskills
+skill for this task”; compatible agents can also invoke the skill automatically.
+The skill works without a separate AI key. To improve search quality, optionally
+install and configure the SkillFinder MCP server as described above.
+
+For safety and clarity, it shows one recommendation and asks “Use this skill?
+Yes or no.” before loading/applying the selected skill. It asks optional style
+questions only when style affects the task, and saves a preference only when
+the user explicitly asks it to remember one.
+
 **The AI model stays inside your IDE.** SkillFinder searches locally and gives
 the IDE model a shortlist to judge; it never needs a provider key for normal use.
 External reranking is an explicit opt-in with `--rerank`, the MCP `rerank: true`
