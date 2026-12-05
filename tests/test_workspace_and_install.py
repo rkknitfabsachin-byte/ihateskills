@@ -38,7 +38,7 @@ class WorkspaceIndexTests(unittest.TestCase):
                 with patch.dict(os.environ, {"SKILLFINDER_PROJECT_ROOT": str(first)}, clear=False):
                     first_db = config.db_path()
                     roots = config.default_skill_roots()
-                    self.assertIn(first / ".agents" / "skills", roots)
+                    self.assertIn(first.resolve() / ".agents" / "skills", roots)
                     with patch.dict(os.environ, {
                         "SKILLFINDER_ROOTS": str(first / ".agents" / "skills")
                     }):
