@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import platform
 from pathlib import Path
@@ -33,7 +34,23 @@ def data_dir() -> Path:
 
 
 def db_path() -> Path:
-    return data_dir() / "skills.db"
+    """Return a separate index database for the active workspace."""
+    root = workspace_root()
+    identity = os.path.normcase(str(root)).encode("utf-8", "replace")
+    namespace = hashlib.sha256(identity).hexdigest()[:16]
+    path = data_dir() / "projects" / namespace / "skills.db"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def workspace_root() -> Path:
+    """Resolve the workspace passed by an IDE, or the current directory."""
+    explicit = os.environ.get("SKILLFINDER_PROJECT_ROOT", "").strip()
+    root = Path(explicit).expanduser() if explicit else Path.cwd()
+    try:
+        return root.resolve()
+    except OSError:
+        return root.absolute()
 
 
 def providers_path() -> Path:
@@ -63,9 +80,15 @@ def default_skill_roots() -> list[Path]:
         if p not in roots:
             roots.append(p)
 
-    # Project-local skills win (most specific).
-    add(Path.cwd() / "skills")
-    add(Path.cwd() / ".claude" / "skills")
+    # Project-local skills win (most specific). Antigravity defaults to
+    # .agents/skills and keeps .agent/skills as a compatibility location.
+    project = workspace_root()
+    add(project / ".agents" / "skills")
+    add(project / ".agent" / "skills")
+    add(project / "skills")
+    add(project / ".claude" / "skills")
+    add(project / ".codex" / "skills")
+    add(project / ".gemini" / "config" / "skills")
 
     # User-wide agent skill folders.
     add(HOME / ".agents" / "skills")
@@ -436,10 +459,9 @@ def resolve_providers() -> dict:
             seen.add(p["name"])
             ordered.append(p)
 
-    rerank_env = os.environ.get("SKILLFINDER_RERANK", "").strip().lower()
-    rerank_enabled = rerank_env in ("1", "true", "yes", "on")
-    if not rerank_env:
-        rerank_enabled = bool(ordered)
+    # A configured API key is not consent to send prompts to a third party.
+    # External reranking is off unless the user explicitly opts in.
+    rerank_enabled = rerank_opted_in()
 
     if not ordered:
         if openbot_note:
@@ -455,6 +477,13 @@ def resolve_providers() -> dict:
         "note": " ".join(notes) if notes else None,
         "rerank_enabled": rerank_enabled and bool(ordered),
     }
+
+
+def rerank_opted_in() -> bool:
+    """Whether the user explicitly enabled external reranking."""
+    return os.environ.get("SKILLFINDER_RERANK", "").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
 
 
 def ordered_providers(providers: list[dict]) -> list[dict]:

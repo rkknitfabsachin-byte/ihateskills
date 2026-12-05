@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import time
@@ -12,6 +13,8 @@ from pathlib import Path
 from . import config
 
 SKILL_FILENAMES = ("SKILL.md", "skill.md", "Skill.md")
+MAX_SKILL_DEPTH = 8
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -148,7 +151,7 @@ def _as_list(value) -> list[str]:
 
 # Bumped whenever parsing changes enough to make an existing index wrong.
 # is_stale() compares this against the value stored at build time.
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 
 # Descriptions that describe nothing: template boilerplate, placeholders, or
 # a fragment of the license. "Unless otherwise stated by the user or existing
@@ -236,36 +239,33 @@ def load_skill(skill_md: Path, root: Path) -> Skill | None:
     )
 
 
-def discover(root: Path) -> list[Skill]:
-    """Find every SKILL.md in a root (one level of subfolders, plus root itself)."""
-    found: list[Skill] = []
+def iter_skill_paths(root: Path):
+    """Yield skill files recursively while pruning hidden and generated trees."""
     if not root.is_dir():
-        return found
-
-    # Skills directly in the root folder.
-    for fname in SKILL_FILENAMES:
-        candidate = root / fname
-        if candidate.is_file():
-            s = load_skill(candidate, root)
-            if s:
-                found.append(s)
-            break
-
-    try:
-        children = list(root.iterdir())
-    except OSError:
-        return found
-
-    for child in children:
-        if not child.is_dir() or child.name.startswith("."):
-            continue
-        for fname in SKILL_FILENAMES:
-            candidate = child / fname
-            if candidate.is_file():
-                s = load_skill(candidate, root)
-                if s:
-                    found.append(s)
+        return
+    root = root.resolve()
+    for current, dirs, filenames in os.walk(root, followlinks=False):
+        current_path = Path(current)
+        depth = len(current_path.relative_to(root).parts)
+        dirs[:] = sorted(
+            name for name in dirs
+            if not name.startswith(".")
+            and name not in SKIP_DIRS
+            and not (current_path / name).is_symlink()
+        ) if depth < MAX_SKILL_DEPTH else []
+        for filename in SKILL_FILENAMES:
+            if filename in filenames:
+                yield current_path / filename
                 break
+
+
+def discover(root: Path) -> list[Skill]:
+    """Find SKILL.md files up to eight folders below a configured skill root."""
+    found: list[Skill] = []
+    for path in iter_skill_paths(root):
+        skill = load_skill(path, root)
+        if skill:
+            found.append(skill)
     return found
 
 
@@ -293,6 +293,7 @@ def build_index(verbose: bool = True) -> dict:
     init_db(conn)
 
     roots = config.skill_roots()
+    fingerprint = source_fingerprint(roots)
     existing_roots = [r for r in roots if r.is_dir()]
     missing = [str(r) for r in roots if not r.is_dir()]
 
@@ -357,6 +358,10 @@ def build_index(verbose: bool = True) -> dict:
         "INSERT OR REPLACE INTO meta (k, v) VALUES ('index_version', ?)",
         (str(INDEX_VERSION),),
     )
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (k, v) VALUES ('source_fingerprint', ?)",
+        (fingerprint,),
+    )
     conn.commit()
 
     total = conn.execute("SELECT COUNT(*) FROM skills").fetchone()[0]
@@ -394,28 +399,35 @@ def is_stale(conn: sqlite3.Connection) -> bool:
     if stored_version != INDEX_VERSION:
         return True
 
-    if time.time() - built > 7 * 24 * 3600:
+    try:
+        old_fingerprint = conn.execute(
+            "SELECT v FROM meta WHERE k='source_fingerprint'"
+        ).fetchone()[0]
+    except (TypeError, IndexError):
         return True
+    return old_fingerprint != source_fingerprint(config.skill_roots())
 
-    for root in config.skill_roots():
+
+def source_fingerprint(roots: list[Path]) -> str:
+    """Hash the one-level skill-file manifest without reading skill contents.
+
+    This catches newly installed, edited, and removed skills on the next search.
+    Metadata checks keep the hot MCP path much cheaper than reparsing every file.
+    """
+    records: list[str] = []
+    for root in roots:
         if not root.is_dir():
+            records.append(f"root-missing:{root.resolve()}")
             continue
-        try:
-            for child in root.iterdir():
-                if not child.is_dir():
-                    continue
-                for fname in SKILL_FILENAMES:
-                    f = child / fname
-                    if f.is_file():
-                        try:
-                            if f.stat().st_mtime > built:
-                                return True
-                        except OSError:
-                            pass
-                        break
-        except OSError:
-            continue
-    return False
+        for path in iter_skill_paths(root):
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            records.append(f"{path.resolve()}\0{stat.st_mtime_ns}\0{stat.st_size}")
+
+    payload = "\n".join(sorted(records)).encode("utf-8", "surrogatepass")
+    return hashlib.sha256(payload).hexdigest()
 
 
 def count() -> int:

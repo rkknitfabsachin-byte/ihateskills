@@ -2,12 +2,52 @@
 
 You have hundreds of agent skills installed. You use the same five.
 
-SkillFinder indexes every `SKILL.md` on your machine and answers one question at
+SkillFinder indexes installed `SKILL.md` files across common agent skill folders and answers one question at
 the moment it matters: **which of my installed skills fits what I am about to do?**
 It runs as an MCP server, so Claude Code, Codex, Cursor, Windsurf, VS Code,
 OpenCode, Antigravity and anything else that speaks MCP can all use it.
 
 Pure Python standard library. No dependencies, no account, no telemetry.
+
+---
+
+## Install it for daily use
+
+Install SkillFinder once, then register it in the current project. Python 3.9+
+and Git are required; the app itself has no third-party runtime dependencies.
+
+```bash
+python -m pip install --user git+https://github.com/rkknitfabsachin-byte/ihateskills.git
+python -m sf install all --project .
+```
+
+Restart or reload the IDE so it reads the MCP configuration, then approve the
+new local server if the IDE asks. The installer creates only managed SkillFinder
+entries and keeps unrelated server settings. It also adds concise native rules
+for Codex/Antigravity, Claude Code, Cursor, Copilot, and Cline. To wire one IDE
+only, use `python -m sf install codex --project .` (or another target from the
+table below). `python -m sf` works even when the optional `skillfind` command is
+not on your PATH.
+
+The first `find_skill` call builds the index automatically. Later searches
+notice added, edited, or deleted skill files and refresh that workspace's index.
+No separate `index` command is needed for normal use.
+
+**The AI model stays inside your IDE.** SkillFinder searches locally and gives
+the IDE model a shortlist to judge; it never needs a provider key for normal use.
+External reranking is an explicit opt-in with `--rerank`, the MCP `rerank: true`
+argument, or `SKILLFINDER_RERANK=on` for CLI searches.
+
+Check setup with:
+
+```bash
+python -m sf doctor
+python -m sf find "add a login flow with tests"
+```
+
+The IDE should expose a `skillfinder` MCP server and its `find_skill` tool. If
+it does not, confirm the workspace is trusted, reload the IDE, and inspect the
+configuration file listed for that IDE below.
 
 ---
 
@@ -46,6 +86,12 @@ never depends on it: `install` always writes an absolute
 python skillfind.py install all --project .
 ```
 
+To connect just Antigravity to the current workspace:
+
+```bash
+python skillfind.py install antigravity --project .
+```
+
 That writes the MCP config each IDE expects and adds a short rule block to
 `AGENTS.md` / `CLAUDE.md`. The rule matters more than the config: an MCP server
 the model never calls is dead weight.
@@ -57,12 +103,22 @@ the model never calls is dead weight.
 | VS Code / Copilot | `.vscode/mcp.json` | `servers.<name>` with `type: stdio` |
 | OpenCode | `opencode.json` | `mcp.<name>` with a command array |
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` | `mcpServers.<name>` |
-| Gemini CLI / Antigravity | `~/.gemini/settings.json` | `mcpServers.<name>` |
-| Codex | `~/.codex/config.toml` — printed, not written | `[mcp_servers.<name>]` |
+| Antigravity (workspace) | `.agents/mcp_config.json` | `mcpServers.<name>` |
+| Gemini CLI (global) | `~/.gemini/config/mcp_config.json` | `mcpServers.<name>` |
+| Codex | `.codex/config.toml` | `[mcp_servers.<name>]` |
+| Zed | `.zed/settings.json` | `context_servers.<name>` |
+| JetBrains AI Assistant | Manual import/add | `mcpServers.<name>` |
+| Visual Studio | `.mcp.json` or `.vs/mcp.json` | portable `mcpServers` JSON |
 
 `skillfind install print` shows the raw snippets without touching anything.
+Use `skillfind install print --project .` for a workspace-specific portable
+JSON/TOML snippet when your IDE has a custom MCP config location or format.
+For JetBrains AI Assistant, paste the JSON snippet in its MCP settings and set
+the server level to the current project. VS Code and Visual Studio can read the
+portable `.mcp.json` format as well.
 Claude Code asks you to approve a project MCP server the first time you start it;
 run `claude` interactively once to accept.
+Codex loads project-level configuration only for trusted workspaces.
 
 ## What the agent gets
 
@@ -81,15 +137,17 @@ Plus an MCP prompt, `find-skill`, which Claude Code surfaces as a slash command
 
 ## How ranking works
 
-1. **Local, always.** SQLite FTS5 with BM25-style weights over the skill name,
-   description, tags and body. Fast, offline, free, deterministic.
-2. **Optional AI rerank.** If you configure a model, it sees your prompt plus the
-   top 30 candidates and picks the ones that genuinely fit, writing the reason.
-3. **Honest fallback.** If the model is unreachable, results are still returned
-   and the output says `local (rerank unavailable)` rather than pretending.
+1. **Local, by default.** SQLite FTS5 with BM25-style weights over the skill
+   name, description, tags and body. Fast, offline, free, deterministic, and
+   requires no separate AI key.
+2. **Your IDE model makes the choice.** SkillFinder returns up to 12 compact
+   candidates; the model already running in your IDE decides which fits, then
+   reads that skill with `get_skill`.
+3. **Optional external rerank.** `--rerank` or the MCP `rerank: true` option can
+   use a separately configured provider when you explicitly want it.
 
 Near-duplicate skills (same description, different folder) are collapsed so they
-do not eat two of your three result slots.
+do not consume multiple candidate slots.
 
 Two heuristics keep the raw BM25 list honest:
 
@@ -124,11 +182,9 @@ goes into shell history), and the connection is tested before it is saved:
 skillfind providers setup
 ```
 
-**3. One line, if you already know the provider:**
+**3. Local model endpoint, with no provider key:**
 
 ```bash
-skillfind providers add deepseek sk-...                      # known default URL
-skillfind providers add openrouter sk-or-v1-...
 skillfind providers add local --base-url http://localhost:11434/v1 --model llama3.1
 ```
 
@@ -137,27 +193,23 @@ Then check it and use it:
 ```bash
 skillfind providers list     # what resolved, from where, and which one is active
 skillfind providers test     # a real completion per provider, with latency
-skillfind find "your task"   # rerank now shows the model's reason
+skillfind find "your task" --rerank   # optional external provider rerank
 ```
 
-Keys given to SkillFinder live in their own owner-only files under
-`%APPDATA%\SkillFinder\keys\`; `providers.json` stores a `key_file` path, never
-the secret. Or export a key and skip the config file entirely - SkillFinder
-picks these up automatically:
+Keys given to SkillFinder live in separate files under the per-user data folder
+(`%APPDATA%\SkillFinder\keys\` on Windows, `~/.skillfinder/keys/` on macOS/Linux);
+`providers.json` stores a `key_file` path, not
+the secret. On POSIX, the key files are set to owner-only permissions. On
+Windows, they rely on the current user's AppData access controls and are not
+encrypted by SkillFinder. Or export a key and skip the config file entirely:
 
 `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `OPENROUTER_API_KEY`,
 `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `MISTRAL_API_KEY`,
 `TOGETHER_API_KEY`.
 
 Known providers get a default endpoint and model, so an environment key is all
-you need. On this machine a working Gemini key was already present:
-
-```bash
-skillfind providers list     # gemini ... key set via env
-skillfind providers test     # OK gemini (gemini-3.5-flash-lite)
-skillfind find "make a pdf from markdown"
-# 3 match(es)  [rerank:gemini:gemini-3.5-flash-lite]
-```
+you need. Check configured providers with `skillfind providers list`, test them
+with `skillfind providers test`, and opt in per CLI search with `--rerank`.
 
 Override the default model or endpoint without editing anything:
 
@@ -176,7 +228,7 @@ a provider that is out of credit or answers with nothing is skipped, and the
 next one takes over. `find` says which one actually answered:
 
 ```bash
-skillfind find "make a pdf from markdown"
+skillfind find "make a pdf from markdown" -n 3 --rerank
 # 3 match(es)  [rerank:gemini:gemini-3.5-flash-lite]
 ```
 
@@ -207,19 +259,24 @@ moving to the next provider, and `find` names the one that answered.
 | Variable | Effect |
 | --- | --- |
 | `SKILLFINDER_HOME` | where the database and provider config live |
-| `SKILLFINDER_ROOTS` | `;`-separated extra folders to scan |
-| `SKILLFINDER_RERANK` | `on` / `off` |
+| `SKILLFINDER_PROJECT_ROOT` | workspace root used for project-local skills and its isolated database |
+| `SKILLFINDER_ROOTS` | replacement list of skill folders to scan (`;` on Windows, `:` elsewhere) |
+| `SKILLFINDER_RERANK` | `on` explicitly enables external reranking for CLI searches; default is off |
 | `SKILLFINDER_PROVIDER` | force one provider by name |
 | `SKILLFINDER_API_KEY` | key for an env-only provider |
 
-Default roots: `.agents/skills`, `.gemini/config/skills`, `.grok/bundled/skills`,
-plus `.claude/skills` and `.codex/skills` when present.
+Default project roots: `.agents/skills`, legacy `.agent/skills`, `skills/`,
+`.claude/skills`, `.codex/skills`, and `.gemini/config/skills`. Machine-wide roots
+such as `~/.agents/skills` and `~/.claude/skills` are also searched.
+Each configured skill root is scanned recursively up to eight directory levels;
+hidden folders and common generated trees such as `.git`, `node_modules`, and
+virtual environments are skipped.
 
 ## Commands
 
 ```
 skillfind index                     rebuild the index
-skillfind find "..."  [-n 3] [--no-rerank] [--json]
+skillfind find "..."  [-n 12] [--rerank] [--json]
 skillfind get <name>                print a skill in full
 skillfind install [target] [--project DIR]
 skillfind providers {list,add,rm,test,setup,import-openbot}
@@ -232,6 +289,8 @@ skillfind mcp                       run the MCP server on stdio
 ## Tests
 
 ```bash
+python -m sf selftest
+python -m unittest discover -s tests -p "test_*.py"
 python tests/smoke_mcp.py            # real JSON-RPC against the real server
 python tests/mock_llm.py             # then point a provider at :8765 to test rerank
 ```
@@ -244,33 +303,36 @@ python tests/mock_llm.py             # then point a provider at :8765 to test re
 - Not a background hook. v1 is agent-called. The `find-skill` prompt and the
   `AGENTS.md` rule are the guardrails against the model forgetting.
 
-The long-term interest is the usage log: which skill was suggested for which kind
-of request, and did it help. That data is the thing nobody else has.
+Usage feedback is stored in the local workspace database: which skills were
+suggested and whether they helped. It is not sent anywhere by the default local
+search path.
 
 ## Known limits
 
-- **One index per machine.** The database is global. If you keep skills inside a
-  project (`./skills`, `./.claude/skills`), run `skillfind index` from that project
-  to include them; indexing from a different folder replaces them.
-- **Literal matching.** Local mode matches words. It does not know that "stitch two
-  documents" means "merge PDFs". Configure a provider if you want that.
+- **One index per workspace.** Each project gets its own local database, while
+  machine-wide skill folders are included in each workspace's search. Project
+  skills in `.agents/skills`, `.agent/skills`, `.claude/skills`, `.codex/skills`,
+  `.gemini/config/skills`, or `skills/` stay isolated from other projects.
+- **Candidate recall.** Local retrieval is lexical, so it can miss a skill when the
+  prompt uses very different wording. The IDE model chooses among the candidates it
+  receives; improving local semantic retrieval is a follow-up milestone.
 - **Rerank cost.** The optional rerank sends your prompt plus up to 30 skill
   descriptions (name + ~260 chars each) to your provider. Nothing else leaves the
   machine, and only when a key is configured.
-- **Approval step.** Claude Code and Cursor require you to approve a newly added
-  MCP server once, interactively. `claude mcp list` shows `Pending approval` until
-  you do.
+- **Approval and trust.** Some IDEs require a one-time approval for project MCP
+  servers; Codex loads project configuration only in trusted workspaces. This is
+  controlled by the IDE.
 
-## Verified working
+## Compatibility and checks
 
-OpenCode, from an unrelated project folder with only `opencode.json` and the rule
-block installed:
+SkillFinder speaks the standard MCP stdio transport. The built-in installers
+write native configuration for the IDEs listed above; other MCP-capable IDEs
+can use the JSON or TOML snippets from `skillfind install print`. An IDE that
+does not support MCP can still use `skillfind find` and `skillfind get` from its
+terminal, or follow a project rule that asks its model to use those commands.
 
-```
-> use skillfinder find_skill for "merge two pdf files"
-⚙ tools.skillfinder.find_skill({prompt: "merge two pdf files", limit: 3})
-The top skill is pdf ... at C:\Users\Admin\.grok\bundled\skills\pdf\SKILL.md
-```
-
-`tests/smoke_mcp.py` covers the protocol surface end to end (14 checks).
+The automated suite checks MCP request/response behavior, workspace isolation,
+automatic index refresh, and installer merging/idempotence. It is configured to
+run on Windows, macOS, and Linux in GitHub Actions. IDE-specific approval and UI
+steps remain controlled by each IDE.
 

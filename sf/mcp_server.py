@@ -10,21 +10,20 @@ import sys
 import traceback
 from pathlib import Path
 
-from . import config, index, search
+from . import __version__, config, index, search
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "skillfinder"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = __version__
 
 TOOLS = [
     {
         "name": "find_skill",
         "description": (
-            "Find the most relevant installed agent skills for the current task. "
-            "Call this before writing code when the task might match an existing "
-            "skill: documents, PDFs, spreadsheets, slides, security audits, tests, "
-            "deployment, design, data work, scraping, and similar. Returns the best "
-            "few skills with the file path and a one-line reason each."
+            "Search installed agent skills before substantial development tasks. "
+            "Returns local candidates with descriptions, paths, and match evidence. "
+            "Use your current IDE model to judge which candidate fits, then read it "
+            "with get_skill. No separate AI provider is required."
         ),
         "inputSchema": {
             "type": "object",
@@ -35,13 +34,13 @@ TOOLS = [
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "How many skills to return (default 3, max 10).",
-                    "default": 3,
+                    "description": "How many local candidates to return for your IDE model to judge (default 12, max 15).",
+                    "default": 12,
                 },
                 "rerank": {
                     "type": "boolean",
-                    "description": "Use the configured AI model to re-rank results (default true).",
-                    "default": True,
+                    "description": "Use a separately configured AI provider to rerank (optional; default false).",
+                    "default": False,
                 },
             },
             "required": ["prompt"],
@@ -106,8 +105,8 @@ def tool_find_skill(args: dict) -> dict:
     if not prompt:
         return {"error": "prompt is required"}
 
-    limit = max(1, min(int(args.get("limit") or 3), 10))
-    use_rerank = args.get("rerank", True)
+    limit = max(1, min(int(args.get("limit") or 12), 15))
+    use_rerank = args.get("rerank", False)
 
     result = search.find(prompt, limit=limit, rerank_enabled=bool(use_rerank))
 
@@ -249,9 +248,11 @@ def handle(msg: dict) -> None:
             "capabilities": {"tools": {"listChanged": False}, "prompts": {}},
             "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
             "instructions": (
-                "SkillFinder finds installed agent skills. Call find_skill before "
-                "starting a task that may match an existing skill. After using one, "
-                "call record_feedback so ranking improves."
+                "SkillFinder locally searches installed agent skills and returns "
+                "candidates. Before substantial development tasks, call find_skill; "
+                "use your current IDE model to judge candidates, then call get_skill "
+                "for a fit. No separate AI provider is required. Record feedback "
+                "when practical."
             ),
         })
         return
@@ -305,7 +306,8 @@ def handle(msg: dict) -> None:
                     "type": "text",
                     "text": (
                         f"Call skillfinder's find_skill with the prompt {topic!r}, "
-                        "then read the best match with get_skill and follow it."
+                        "then use your current IDE model to select a fit, read it "
+                        "with get_skill, and follow it."
                     ),
                 },
             }],

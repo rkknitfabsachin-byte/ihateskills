@@ -17,7 +17,9 @@ def cmd_index(args) -> int:
 
 def cmd_find(args) -> int:
     result = search.find(
-        args.prompt, limit=args.number, rerank_enabled=not args.no_rerank
+        args.prompt,
+        limit=args.number,
+        rerank_enabled=args.rerank or config.rerank_opted_in(),
     )
 
     if args.json:
@@ -428,15 +430,9 @@ def cmd_mcp(args) -> int:
 
 
 def cmd_selftest(args) -> int:
-    """Run the end-to-end MCP test that ships with the package."""
-    import subprocess
-
-    tests = Path(__file__).resolve().parent.parent / "tests" / "smoke_mcp.py"
-    if not tests.is_file():
-        print(f"Test file not found: {tests}")
-        print("Run from a source checkout, or use `skillfind doctor` instead.")
-        return 1
-    return subprocess.call([sys.executable, str(tests)])
+    """Run the end-to-end MCP test in a disposable workspace."""
+    from .selftest import main
+    return main()
 
 
 def cmd_install(args) -> int:
@@ -450,10 +446,10 @@ def cmd_install(args) -> int:
         return 0
 
     if target == "print":
-        print(installer.snippet_json())
+        print(installer.snippet_json(root))
         print()
-        print(installer.snippet_toml())
-        installer.print_manual()
+        print(installer.snippet_toml(root))
+        installer.print_manual(root)
         return 0
 
     fn = installer.HANDLERS.get(target)
@@ -478,8 +474,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("find", help="Find skills for a prompt")
     sp.add_argument("prompt", help="What you are trying to do")
-    sp.add_argument("-n", "--number", type=int, default=3, help="How many results")
-    sp.add_argument("--no-rerank", action="store_true", help="Skip the AI rerank")
+    sp.add_argument("-n", "--number", type=int, default=12, help="How many candidates to return")
+    sp.add_argument("--rerank", action="store_true", help="Opt in to a separately configured AI provider")
     sp.add_argument("--json", action="store_true", help="Machine-readable output")
     sp.set_defaults(func=cmd_find)
 
@@ -517,7 +513,7 @@ def build_parser() -> argparse.ArgumentParser:
         "target",
         nargs="?",
         default="all",
-        help="claude, cursor, vscode, opencode, windsurf, gemini, rule, all, or print",
+        help="claude, cursor, vscode, opencode, windsurf, antigravity, zed, gemini, codex, rule, all, or print",
     )
     sp.add_argument("--project", help="Project folder for per-project configs")
     sp.set_defaults(func=cmd_install)

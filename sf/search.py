@@ -307,22 +307,27 @@ def rerank(prompt: str, hits: list[Hit], limit: int, provider: dict) -> tuple[li
     return out, True
 
 
-def find(prompt: str, limit: int = 3, rerank_enabled: bool = True) -> dict:
+def find(prompt: str, limit: int = 12, rerank_enabled: bool = False) -> dict:
     """Main entry: prompt in, ranked skills out."""
     conn = index.connect()
     try:
         index.init_db(conn)
         total = conn.execute("SELECT COUNT(*) FROM skills").fetchone()[0]
+        stale = index.is_stale(conn) if total else True
     finally:
         conn.close()
 
     rebuilt = False
-    if total == 0:
+    if total == 0 or stale:
         index.build_index(verbose=False)
         rebuilt = True
 
     hits = search_local(prompt, limit=max(limit, 8))
-    providers = config.resolve_providers()
+    # The default path is local-only. Avoid even resolving or unwrapping
+    # provider credentials unless the caller explicitly opts into reranking.
+    providers = config.resolve_providers() if rerank_enabled else {
+        "providers": [], "rerank_enabled": False, "note": None,
+    }
 
     mode = "local"
     if rerank_enabled and providers["rerank_enabled"] and providers["providers"]:
