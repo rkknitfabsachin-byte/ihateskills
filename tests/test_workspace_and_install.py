@@ -154,10 +154,16 @@ class CodexInstallerTests(unittest.TestCase):
             project = Path(temp) / "project"
             config_path = project / ".codex" / "config.toml"
             config_path.parent.mkdir(parents=True)
-            config_path.write_text(
-                'model = "test-model"\n\n[history]\npersistence = "save-all"\n',
-                encoding="utf-8",
-            )
+            original = 'model = "test-model"\n\n[history]\npersistence = "save-all"\n'
+            config_path.write_text(original, encoding="utf-8")
+
+            try:
+                import tomllib
+            except ImportError:
+                result = install.install_codex(project)
+                self.assertTrue(result.startswith("SKIPPED"), result)
+                self.assertEqual(config_path.read_text(encoding="utf-8"), original)
+                return
 
             result = install.install_codex(project)
             self.assertTrue(result.startswith("wrote "), result)
@@ -171,10 +177,6 @@ class CodexInstallerTests(unittest.TestCase):
             self.assertIn('persistence = "save-all"', final_text)
             self.assertEqual(first_text, final_text)
 
-            try:
-                import tomllib
-            except ImportError:
-                return
             parsed = tomllib.loads(final_text)
             server = parsed["mcp_servers"]["skillfinder"]
             self.assertEqual(server["cwd"], str(project.resolve()))

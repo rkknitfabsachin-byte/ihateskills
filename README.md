@@ -119,6 +119,8 @@ portable `.mcp.json` format as well.
 Claude Code asks you to approve a project MCP server the first time you start it;
 run `claude` interactively once to accept.
 Codex loads project-level configuration only for trusted workspaces.
+The Codex installer safely merges an existing TOML file on Python 3.11+; on
+Python 3.9/3.10 it leaves an existing file untouched and prints a manual snippet.
 
 ## What the agent gets
 
